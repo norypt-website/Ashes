@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Launcher foreground: a page going through a shredder, in the Norypt colours.
+  Paper #F5F7FA with a folded corner, blue #3A76F0 text lines and slot bar, five strips of
+  uneven length below the slot. Everything sits inside the 66 dp safe circle of the 108 dp
+  adaptive canvas, so round, squircle and square masks all keep the whole drawing.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- page -->
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M40,27 H63 L71,35 V56 H37 V30 A3,3 0 0 1 40,27 Z" />
+    <!-- folded corner -->
+    <path
+        android:fillColor="#C9D3E0"
+        android:pathData="M63,27 V35 H71 Z" />
+    <!-- text lines -->
+    <path
+        android:fillColor="#3A76F0"
+        android:pathData="M43.5,38 H58.5 A1.5,1.5 0 0 1 58.5,41 H43.5 A1.5,1.5 0 0 1 43.5,38 Z" />
+    <path
+        android:fillColor="#3A76F0"
+        android:pathData="M43.5,44.5 H52.5 A1.5,1.5 0 0 1 52.5,47.5 H43.5 A1.5,1.5 0 0 1 43.5,44.5 Z" />
+    <!-- shredder slot -->
+    <path
+        android:fillColor="#3A76F0"
+        android:pathData="M36,56 H72 A3,3 0 0 1 72,62 H36 A3,3 0 0 1 36,56 Z" />
+    <!-- strips -->
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M37,62 H41.8 V75.6 A2.4,2.4 0 0 1 37,75.6 Z" />
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M44.3,62 H49.1 V71.6 A2.4,2.4 0 0 1 44.3,71.6 Z" />
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M51.6,62 H56.4 V78.6 A2.4,2.4 0 0 1 51.6,78.6 Z" />
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M58.9,62 H63.7 V69.6 A2.4,2.4 0 0 1 58.9,69.6 Z" />
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M66.2,62 H71 V73.6 A2.4,2.4 0 0 1 66.2,73.6 Z" />
+</vector>

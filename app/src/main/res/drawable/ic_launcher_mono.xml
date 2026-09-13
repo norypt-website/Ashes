@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon layer (Android 13+): the same shredded page as one white silhouette. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M40,27 H63 L71,35 V54 H37 V30 A3,3 0 0 1 40,27 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M36,56 H72 A3,3 0 0 1 72,62 H36 A3,3 0 0 1 36,56 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M37,64 H41.8 V75.6 A2.4,2.4 0 0 1 37,75.6 Z M44.3,64 H49.1 V71.6 A2.4,2.4 0 0 1 44.3,71.6 Z M51.6,64 H56.4 V78.6 A2.4,2.4 0 0 1 51.6,78.6 Z M58.9,64 H63.7 V69.6 A2.4,2.4 0 0 1 58.9,69.6 Z M66.2,64 H71 V73.6 A2.4,2.4 0 0 1 66.2,73.6 Z" />
+</vector>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ashes</string>
+    <string name="app_tagline">Free-space shredder by Norypt</string>
+
+    <string name="channel_progress_name">Wipe progress</string>
+    <string name="channel_progress_description">Shows the running wipe and lets you pause or cancel it.</string>
+    <string name="channel_result_name">Wipe results</string>
+    <string name="channel_result_description">Tells you when a wipe finishes.</string>
+
+    <string name="notif_running_title">Wiping free space on %1$s</string>
+    <string name="notif_preparing">Preparing…</string>
+    <string name="notif_pass">Pass %1$d of %2$d · %3$s</string>
+    <string name="notif_paused">Paused · %1$s</string>
+    <string name="notif_cancel">Cancel</string>
+    <string name="notif_pause">Pause</string>
+    <string name="notif_resume">Resume</string>
+    <string name="notif_done_title">Free space wiped</string>
+    <string name="notif_done_warnings_title">Free space wiped, with notes</string>
+    <string name="notif_cancelled_title">Wipe cancelled</string>
+    <string name="notif_failed_title">Wipe did not complete</string>
+    <string name="notif_result_text">%1$s written · %2$s</string>
+    <string name="notif_shredding_title">Shredding %1$d file(s)</string>
+    <string name="notif_shred_done_title">%1$d file(s) shredded</string>
+    <string name="notif_shred_partial_title">%1$d of %2$d files shredded</string>
+</resources>

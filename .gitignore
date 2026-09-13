@@ -1,0 +1,16 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+# Machine-specific
+local.properties
+keystore.properties
+*.keystore
+*.jks
+# IDE
+.idea/
+*.iml
+.kotlin/
+# OS
+.DS_Store
+Thumbs.db
