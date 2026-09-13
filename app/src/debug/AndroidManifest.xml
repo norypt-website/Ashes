@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug builds only. Lets a developer drive a wipe headlessly from the adb shell with
+  "am start-foreground-service" and the JobSpec extras (see README, "Trying it on a device").
+
+  The service becomes exported, but only callers holding android.permission.DUMP may reach it,
+  and that permission is granted to the shell and system, never to third-party apps.
+  Release builds keep the service unexported (see src/main/AndroidManifest.xml).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <service
+            android:name=".service.WipeService"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            tools:node="merge"
+            tools:replace="android:exported" />
+    </application>
+</manifest>

@@ -1,0 +1,6 @@
+# Normalise line endings: LF in the repository and on checkout, except Windows batch files.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.ttf binary
+*.jar binary
