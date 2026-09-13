@@ -108,7 +108,15 @@ Phones use flash memory behind a controller that remaps blocks for wear levellin
 
 **Requirements:** Android 8.0 or newer. No special permissions, no root, no device-owner setup.
 
-Signed release builds are published on the [Releases](https://github.com/norypt-website/Ashes/releases) page. To build it yourself:
+Signed release builds are published on the [Releases](https://github.com/norypt-website/Ashes/releases) page. Every APK there is signed with the Ashes release key; verify it before installing:
+
+```bash
+apksigner verify --print-certs Ashes-1.0.0.apk
+```
+
+The signer certificate SHA-256 must be `3e14eef38743db8fcaf09d4e2644e6e0394c8dd230c2ee92f529874fbd897f92`.
+
+To build it yourself:
 
 ```bash
 git clone https://github.com/norypt-website/Ashes.git
