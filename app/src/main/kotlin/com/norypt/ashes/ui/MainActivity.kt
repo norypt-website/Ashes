@@ -58,6 +58,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // The brand band at the top is navy in both themes, so status-bar icons are always light.
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        // These screens name the files being shredded. The system saves a snapshot of every task
+        // for Recents, as an image file on its own storage; keep ours blank. Release builds also
+        // refuse screenshots and screen recording. Debug builds allow them, for documentation.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
+        if (!BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         askForNotifications()
         setContent {
             AshesTheme {

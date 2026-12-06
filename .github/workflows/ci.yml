@@ -5,19 +5,29 @@ on:
     branches: [main]
   pull_request:
 
+# Read-only token: CI builds and tests, it never writes to the repository.
+permissions:
+  contents: read
+
+# Every action is pinned to a full commit SHA (the tag is in the comment), so a moved or
+# compromised tag cannot change what runs here. Update by resolving the new tag's SHA.
 jobs:
   engine:
     name: Engine and algorithm tests (JVM)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
-      - uses: gradle/actions/setup-gradle@v4
+      # Also validates gradle-wrapper.jar against Gradle's published checksums.
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - run: ./gradlew -PjvmOnly :algorithms:test :core-engine:test --no-daemon
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: jvm-test-reports
@@ -28,22 +38,32 @@ jobs:
   app:
     name: Debug and release APKs
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     needs: engine
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
-      - uses: gradle/actions/setup-gradle@v4
+      # Accepts the SDK licences; the Android Gradle plugin then installs the pinned platform,
+      # build tools, NDK and CMake itself.
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - run: ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon
-      - uses: actions/upload-artifact@v4
+      # The merged manifest must never gain a network permission.
+      - name: No network permission in the release APK
+        run: |
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2"
+          ! "$aapt2" dump permissions app/build/outputs/apk/release/*.apk | grep -E "INTERNET|NETWORK_STATE|WIFI_STATE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ashes-debug-apk
           path: app/build/outputs/apk/debug/*.apk
       # Unsigned: sign it with your own key before distributing (see keystore.properties.example).
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ashes-release-unsigned-apk
           path: app/build/outputs/apk/release/*.apk

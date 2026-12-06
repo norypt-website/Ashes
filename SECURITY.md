@@ -10,7 +10,9 @@ way in which a wipe silently covers less than it reports, please report it priva
   entry for `/data`) and the steps to reproduce.
 
 What is in scope: the ownership guard, recovery, the engine's handling of `ENOSPC`, the
-verification logic, the keyed pattern streams, the foreground service lifecycle.
+verification logic (including the native page-cache helper), the keyed pattern streams, the
+foreground service lifecycle, and anything that leaves a trail of what was shredded: file names
+in notifications, logs, task snapshots or lingering document grants.
 
 What is out of scope by design: data held by other apps, cloud copies, and physical remanence
 in flash cells that no unprivileged app can reach. The app documents these limits rather than

@@ -43,6 +43,10 @@ class AppGraph(val app: Application) {
     fun startupRecovery() {
         scope.launch(Dispatchers.IO) {
             try {
+                // No shred survives its process, so any persisted document grant still held now
+                // was left by a killed job or an abandoned selection. Drop it first, before the
+                // UI can pick anything new.
+                if (!controller.isRunning) runCatching { WipeController.releaseAllGrants(app) }
                 _recovery.value = runRecoveryBlocking()
             } finally {
                 recoveryDone.complete(Unit)

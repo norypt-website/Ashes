@@ -53,13 +53,13 @@ internal class OsBlockFile(private val fd: FileDescriptor, private val onClose: 
     override fun fsync() = Errno.call { Os.fsync(fd) }
 
     /**
-     * Intentionally a no-op for now. `posix_fadvise(DONTNEED)` is not part of the public
-     * `android.system.Os` surface and there is no public O_DIRECT, so the page cache keeps
-     * recently written pages until memory pressure evicts them. A wipe writes far more than the
-     * device has RAM, so everything but the tail has been evicted by the time it is read back.
-     * An NDK helper calling posix_fadvise is planned so verification always hits the medium.
+     * `posix_fadvise(DONTNEED)` through the native helper, so read-back verification hits the
+     * medium instead of the page cache. Callers fsync first: only clean pages can be dropped.
+     * Best effort: on a FUSE descriptor the lower filesystem may keep its own cached copy.
      */
-    override fun dropCache() {}
+    override fun dropCache() {
+        NativeIo.dropCache(fd)
+    }
 
     override fun preallocate(length: Long): Boolean =
         try {

@@ -40,9 +40,15 @@ class WipeService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_CANCEL -> graph.controller.cancel()
-            ACTION_PAUSE -> graph.controller.pause()
-            ACTION_RESUME -> graph.controller.resume()
+            ACTION_CANCEL, ACTION_PAUSE, ACTION_RESUME -> {
+                when (intent.action) {
+                    ACTION_CANCEL -> graph.controller.cancel()
+                    ACTION_PAUSE -> graph.controller.pause()
+                    else -> graph.controller.resume()
+                }
+                // A stale notification button with no job behind it must not leave the service started.
+                if (running == null) stopSelf(startId)
+            }
             ACTION_SHRED -> {
                 val spec = ShredSpec.fromIntent(intent)
                 when {

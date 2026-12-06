@@ -102,6 +102,44 @@ class FreeSpaceWiperTest {
     }
 
     @Test
+    fun spaceFreedWhileTheDeviceIsFullIsClaimedToo() {
+        // Android trims other apps' caches when storage runs out. Those blocks held data until a
+        // moment ago, so the wipe must not stop at the first ENOSPC and leave them behind.
+        val fs = EngineFixtures.fs()
+        val cache = EngineFixtures.appDir.resolve("cache").resolve("thumb-of-a-deleted-photo.jpg")
+        fs.putFile(cache, ByteArray(96 * 1024.toInt()) { marker })
+        val cacheBlocks = fs.blocksOf(cache)
+        var trimmed = false
+        fs.opHook = { op, _ ->
+            // The device has just run out of space: "the system" reacts by deleting a cache file.
+            if (!trimmed && op == "fsync" && fs.freeBlocks == 0) {
+                trimmed = true
+                fs.opHook = null
+                fs.delete(cache)
+            }
+        }
+        val freeIds = fs.freeBlockIds()
+        fs.stainFreeBlocks(marker)
+
+        // Crumbs off, so only the settle phase can pick up the freed blocks.
+        val outcome = run(fs, EngineFixtures.job(options = EngineFixtures.options(crumbs = false)))
+
+        assertTrue(trimmed)
+        assertEquals(OutcomeStatus.COMPLETED, outcome.status, outcome.toString())
+        assertTrue(outcome.settleBytes >= 64 * KIB, "settle claimed ${outcome.settleBytes} bytes")
+        val stillMarked = (freeIds + cacheBlocks).count { b -> fs.blockBytes(b).count { it == marker } > fs.blockSize / 2 }
+        assertEquals(0, stillMarked, "blocks freed during the fill still carry the old data")
+        assertTrue(noWorkspaceLeft(fs))
+    }
+
+    @Test
+    fun reservedSpaceIsReportedAsUnreachable() {
+        val info = com.norypt.ashes.engine.fs.SpaceInfo(availableBytes = 1000, blockSize = 4096, freeBytes = 129_000)
+        assertEquals(128_000, info.reservedBytes)
+        assertEquals(0, com.norypt.ashes.engine.fs.SpaceInfo(availableBytes = 5, blockSize = 4096).reservedBytes)
+    }
+
+    @Test
     fun verificationDetectsTampering() {
         val fs = EngineFixtures.fs()
         val before = fs.snapshot()
