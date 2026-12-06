@@ -248,7 +248,7 @@ fun ShredRunningScreen(state: WipeState.Shredding, onCancel: () -> Unit) {
                     null -> "Opening the first file"
                     ShredPhase.OVERWRITING -> "Pass ${p.passIndex} of ${p.passCount} · ${Bytes.human(p.bytesDone)} of ${Bytes.human(p.bytesTotal)}"
                     ShredPhase.VERIFYING -> "Verifying the final pass"
-                    ShredPhase.SCRUBBING -> "Emptying and renaming"
+                    ShredPhase.SCRUBBING -> "Emptying"
                     ShredPhase.DELETING -> "Deleting"
                     ShredPhase.DONE -> "Done"
                 },

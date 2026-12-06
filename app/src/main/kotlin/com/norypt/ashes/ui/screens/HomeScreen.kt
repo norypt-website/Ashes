@@ -92,7 +92,7 @@ fun HomeScreen(
         Panel {
             Text("Shred specific files", style = MaterialTheme.typography.titleLarge, color = c.text)
             Text(
-                "Overwrite, rename and delete files you choose, with the same methods. You pick them in the system file picker; the app never browses your storage on its own.",
+                "Overwrite, verify and delete files you choose, with the same methods. You pick them in the system file picker; the app never browses your storage on its own.",
                 style = MaterialTheme.typography.bodySmall,
                 color = c.muted,
             )
