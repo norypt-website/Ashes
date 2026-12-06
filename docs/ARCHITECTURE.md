@@ -41,6 +41,7 @@ so every failure keeps its errno; the tests implement it as an in-memory block d
 | Prepare | mkdir workspace, `.nomedia`, preallocate `journal.bin`, write header | |
 | Fill (pass 1) | `fill-NNNNNN.shred` files of ~1 GiB with the pass-1 pattern; fsync + `fadvise(DONTNEED)` per file | `ENOSPC`, or the developer cap |
 | Crumbs | files of 1 MiB, 64 KiB, 4 KiB, 512 B, 64 B until each size fails | header no longer fits |
+| Settle | if a whole block became free while the device sat full (Android trims caches under storage pressure), fill and crumb again; then record `f_bfree - f_bavail`, the reserve no app can reach | 3 rounds, or nothing freed |
 | Name scrub | up to 50 000 zero-length files with 200-char random names in `names/`, then deleted | count, or `ENOSPC` on entries |
 | Overwrite (passes 2..n) | rewrite every owned file in place, header included; then top up newly freed space | |
 | Verify | drop cache, read back, compare with the regenerated stream (full or 2 % sampled) | |
@@ -81,10 +82,24 @@ modelled; recovery then has to bring the disk back to baseline.
 - Internal storage is reached through `Context.filesDir` (a direct kernel path on `/data`)
   rather than the FUSE view under `/storage/emulated/0`; same free-space pool, faster,
   errno-accurate. Removable and adopted volumes come from `getExternalFilesDirs`.
-- `android.system.Os` exposes no `posix_fadvise`, `O_DIRECT` or `O_DIRECTORY`. Dropping the
-  page cache is therefore a no-op in Phase 1: memory stays bounded by the kernel, and only the
-  most recently written gigabytes could be verified from RAM rather than from the medium. A
-  small NDK helper is planned for Phase 2.
+- `android.system.Os` exposes no `posix_fadvise`, `O_DIRECT` or `O_DIRECTORY`, so
+  `platform-android/src/main/cpp/ashes_io.c` provides exactly one JNI function,
+  `posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED)`, reached from Kotlin via `NativeIo` with a
+  short-lived `ParcelFileDescriptor.dup` (the only public route from a `FileDescriptor` to its
+  number). `BlockFile.dropCache` calls it after every fsync and before every verification read,
+  so read-back comes from the medium. It is best effort: if the library fails to load the call
+  is a no-op, and for documents reached through FUSE the lower filesystem may keep its own copy.
+  The library is built with `-g0`, stripped, hardened (`relro`, `now`, `noexecstack`,
+  stack protector, fortify) and 16 KB page aligned.
+- Thermal throttling is watched through `PowerManager.addThermalStatusListener`, not through
+  engine progress: a paused engine emits no progress, so only an external signal can resume it.
+- Privacy of the trail: no file names in notifications (which also carry a redacted public
+  version) or logs, no Recents snapshot (`setRecentsScreenshotEnabled(false)`, plus
+  `FLAG_SECURE` in release builds), persisted document grants released as soon as they are no
+  longer needed and swept at every launch, backups and device transfer excluded.
+- Boot and update recovery need no scheduler: the broadcast starts the process, whose
+  `Application.onCreate` runs the sweep; `BootCleanupReceiver` only holds the process with
+  `goAsync` until the sweep finishes or a few seconds pass.
 - Debug builds export `WipeService` behind `android.permission.DUMP` (`src/debug/AndroidManifest.xml`)
   so `adb shell am start-foreground-service` can drive a test wipe; release builds keep it
   unexported.

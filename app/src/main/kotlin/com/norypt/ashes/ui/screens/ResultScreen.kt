@@ -62,7 +62,9 @@ fun ResultScreen(spec: JobSpec, outcome: WipeOutcome?, error: String?, onDone: (
                 Column(Modifier.weight(1f)) {
                     Text(
                         when (status) {
-                            OutcomeStatus.COMPLETED -> "Every free block was overwritten and verified."
+                            OutcomeStatus.COMPLETED ->
+                                if (outcome.verify != null) "Every free block an app can reach was overwritten and verified."
+                                else "Every free block an app can reach was overwritten."
                             OutcomeStatus.COMPLETED_WITH_WARNINGS -> "Finished. Read the notes below before relying on this run."
                             OutcomeStatus.CANCELLED -> "Stopped on request. The passes done so far stay done."
                             OutcomeStatus.FAILED, null -> "Something went wrong; the workspace was released."
@@ -87,6 +89,10 @@ fun ResultScreen(spec: JobSpec, outcome: WipeOutcome?, error: String?, onDone: (
                 )
                 KeyValue("Filled", "${Bytes.human(outcome.bytesFilled)} in ${outcome.fillFiles} files")
                 KeyValue("Crumbs", "${outcome.crumbFiles} small files, ${Bytes.human(outcome.crumbBytes)}")
+                if (outcome.settleBytes > 0) KeyValue("Freed during the fill, then claimed", Bytes.human(outcome.settleBytes))
+                if (outcome.reservedBytesUnreachable > 0) {
+                    KeyValue("Reserved for the system (unreachable)", Bytes.human(outcome.reservedBytesUnreachable), valueColor = c.onAmberDim)
+                }
                 KeyValue("Names scrubbed", outcome.nameScrubFiles.toString())
                 KeyValue("Passes completed", "${outcome.passes.size} of ${outcome.passCount}")
                 KeyValue("Total written", Bytes.human(outcome.totalBytesWritten))
@@ -132,7 +138,10 @@ fun ResultScreen(spec: JobSpec, outcome: WipeOutcome?, error: String?, onDone: (
         SectionLabel("What happens next")
         Panel(spacing = 8.dp) {
             Bullet("Android trims freed blocks during idle maintenance, usually overnight while charging. Leave the phone plugged in tonight so the flash controller can physically erase them.")
-            Bullet("Copies held by other apps, cloud backups and the flash controller's retired cells are outside what any app can reach.")
+            if (outcome != null && outcome.reservedBytesUnreachable > 0) {
+                Bullet("${Bytes.human(outcome.reservedBytesUnreachable)} of free space is reserved by Android for system processes. No app can write there, so a deleted file whose blocks happened to fall in that reserve is not covered by this wipe.")
+            }
+            Bullet("Copies held by other apps, cloud backups and the flash controller's retired cells are outside what any app can reach. For a phone you are giving away, a factory reset destroys the encryption keys and with them everything.")
         }
     }
 }

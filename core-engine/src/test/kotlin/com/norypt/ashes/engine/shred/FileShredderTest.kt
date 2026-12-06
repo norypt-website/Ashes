@@ -152,6 +152,46 @@ class FileShredderTest {
         assertTrue(results[0].passesDone < 35)
     }
 
+    /** A medium whose next [badReads] reads come back with one flipped byte. */
+    private class FlakyReads(private val inner: BlockFile, var badReads: Int) : BlockFile by inner {
+        override fun pread(offset: Long, buf: java.nio.ByteBuffer): Int {
+            val start = buf.position()
+            val n = inner.pread(offset, buf)
+            if (n > 0 && badReads > 0) {
+                badReads--
+                buf.put(start, (buf.get(start).toInt() xor 0x5A).toByte())
+            }
+            return n
+        }
+    }
+
+    @Test
+    fun aVerifyMismatchRewritesTheFinalPassOnceAndVerifiesAgain() {
+        val fs = EngineFixtures.fs()
+        val notes = EngineFixtures.userDir.resolve("notes.txt")
+        val target = object : ShredTarget by MemTarget(fs, notes) {
+            override fun openReadWrite(): BlockFile = FlakyReads(fs.open(notes), badReads = 1)
+        }
+        val r = shredder().shred(target, 0, 1)
+        assertEquals(ShredStatus.SHREDDED_WITH_NOTES, r.status, r.toString())
+        assertTrue(r.verify!!.passed, "the second read-back passed")
+        assertTrue(r.notes.any { it.contains("rewritten and then verified") }, r.notes.toString())
+        assertTrue(r.deleted)
+    }
+
+    @Test
+    fun aPersistentMismatchIsReportedAfterTheRetry() {
+        val fs = EngineFixtures.fs()
+        val notes = EngineFixtures.userDir.resolve("notes.txt")
+        val target = object : ShredTarget by MemTarget(fs, notes) {
+            override fun openReadWrite(): BlockFile = FlakyReads(fs.open(notes), badReads = Int.MAX_VALUE)
+        }
+        val r = shredder().shred(target, 0, 1)
+        assertEquals(ShredStatus.SHREDDED_WITH_NOTES, r.status, r.toString())
+        assertFalse(r.verify!!.passed)
+        assertTrue(r.notes.any { it.contains("also after rewriting") }, r.notes.toString())
+    }
+
     @Test
     fun unopenableTargetFailsCleanly() {
         val fs = EngineFixtures.fs()

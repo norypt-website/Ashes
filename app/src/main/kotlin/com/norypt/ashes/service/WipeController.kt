@@ -2,7 +2,8 @@ package com.norypt.ashes.service
 
 import android.app.Application
 import android.content.Intent
-import android.os.SystemClock
+import android.os.Build
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.norypt.ashes.engine.FreeSpaceWiper
@@ -23,6 +24,7 @@ import com.norypt.ashes.platform.shred.Documents
 import com.norypt.ashes.platform.storage.Volumes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import java.util.UUID
 
 sealed interface WipeState {
@@ -39,7 +41,13 @@ sealed interface WipeState {
 
     data class Failed(val spec: JobSpec, val error: String) : WipeState
 
-    data class Shredding(val spec: ShredSpec, val progress: ShredProgress?, val done: List<ShredResult>) : WipeState
+    data class Shredding(
+        val spec: ShredSpec,
+        val progress: ShredProgress?,
+        val done: List<ShredResult>,
+        /** Set while paused because the device is too hot. */
+        val pauseReason: String? = null,
+    ) : WipeState
 
     data class ShredFinished(val spec: ShredSpec, val results: List<ShredResult>) : WipeState
 }
@@ -61,7 +69,11 @@ class WipeController(private val app: Application, private val fs: FileSystemPor
 
     @Volatile
     private var thermalPaused = false
-    private var lastThermalCheck = 0L
+
+    @Volatile
+    private var pauseReason: String? = null
+
+    private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
 
     val isRunning: Boolean get() = _state.value.let { it is WipeState.Running || it is WipeState.Shredding }
 
@@ -70,6 +82,7 @@ class WipeController(private val app: Application, private val fs: FileSystemPor
     /** Starts the foreground service for a free-space wipe. Returns false if a job is already running. */
     fun start(spec: JobSpec): Boolean {
         if (isRunning) return false
+        newControl()
         _state.value = WipeState.Running(spec, null, null)
         ContextCompat.startForegroundService(app, spec.writeTo(Intent(app, WipeService::class.java)))
         return true
@@ -78,6 +91,7 @@ class WipeController(private val app: Application, private val fs: FileSystemPor
     /** Starts the foreground service for a file shred. Returns false if a job is already running. */
     fun startShred(spec: ShredSpec): Boolean {
         if (isRunning) return false
+        newControl()
         _state.value = WipeState.Shredding(spec, null, emptyList())
         ContextCompat.startForegroundService(app, spec.writeTo(Intent(app, WipeService::class.java)))
         return true
@@ -99,6 +113,17 @@ class WipeController(private val app: Application, private val fs: FileSystemPor
         publishPauseReason(null)
     }
 
+    /**
+     * The control exists from the moment a job is requested, before the service has even
+     * started, so a cancel tapped during start-up (while the recovery sweep finishes, or while
+     * the volume is looked up) is never lost.
+     */
+    private fun newControl(): SimpleWipeControl = SimpleWipeControl().also {
+        control = it
+        thermalPaused = false
+        pauseReason = null
+    }
+
     /** Clears a finished or failed result so the home screen shows again. */
     fun acknowledge() {
         if (!isRunning) _state.value = WipeState.Idle
@@ -108,14 +133,15 @@ class WipeController(private val app: Application, private val fs: FileSystemPor
 
     internal fun attach(spec: JobSpec) {
         activeJobId = spec.jobId
-        thermalPaused = false
+        if (control == null) newControl() // started from the shell (debug builds) rather than the UI
         _state.value = WipeState.Running(spec, null, null)
     }
 
     internal fun runBlocking(spec: JobSpec, onProgress: (Progress) -> Unit): WipeOutcome {
+        // A cancel that arrived during start-up is already set on this control; the engine sees it
+        // at its first check and reports a clean CANCELLED outcome.
+        val c = control ?: newControl()
         val target = Volumes.find(app, spec.targetId) ?: throw IllegalStateException("Storage '${spec.targetId}' is not available")
-        val c = SimpleWipeControl()
-        control = c
         val job = WipeJob(
             id = spec.jobId,
             baseDir = target.baseDir.toPath(),
@@ -124,18 +150,17 @@ class WipeController(private val app: Application, private val fs: FileSystemPor
             verify = spec.verify,
             options = WipeOptions(maxFillBytes = spec.maxFillBytes),
         )
-        Log.i(TAG, "starting ${spec.algorithmId} on ${target.label} (${target.filesystem}), cap=${spec.maxFillBytes}")
-        val wiper = FreeSpaceWiper(fs, job, c, onProgress = { p ->
-            throttleForHeat(c)
-            onProgress(p)
-        })
-        return wiper.run()
+        Log.i(TAG, "starting ${spec.algorithmId} (${target.filesystem}), cap=${spec.maxFillBytes}")
+        startThermalWatch(c)
+        try {
+            return FreeSpaceWiper(fs, job, c, onProgress = onProgress).run()
+        } finally {
+            stopThermalWatch()
+        }
     }
 
     internal fun publish(spec: JobSpec, progress: Progress) {
-        val current = _state.value
-        val reason = (current as? WipeState.Running)?.pauseReason
-        _state.value = WipeState.Running(spec, progress, if (progress.paused) reason else null)
+        _state.value = WipeState.Running(spec, progress, if (progress.paused) pauseReason else null)
     }
 
     internal fun finish(spec: JobSpec, outcome: WipeOutcome) {
@@ -146,7 +171,7 @@ class WipeController(private val app: Application, private val fs: FileSystemPor
             "finished: ${outcome.status} filled=${outcome.bytesFilled} in ${outcome.durationMillis} ms; " +
                 "passes=" + outcome.passes.joinToString { "#${it.index} ${it.bytesWritten} B/${it.durationMillis} ms" } +
                 "; verify=${outcome.verify?.let { "${it.bytesCompared} B/${it.durationMillis} ms, mismatched=${it.mismatchedBytes}" } ?: "off"}" +
-                "; warnings=${outcome.warnings}",
+                "; warnings=${outcome.warnings.size}",
         )
         _state.value = WipeState.Finished(spec, outcome)
     }
@@ -154,7 +179,8 @@ class WipeController(private val app: Application, private val fs: FileSystemPor
     internal fun fail(spec: JobSpec, error: Throwable) {
         control = null
         activeJobId = null
-        Log.e(TAG, "failed", error)
+        stopThermalWatch()
+        Log.e(TAG, "failed: ${error.javaClass.simpleName}")
         _state.value = WipeState.Failed(spec, error.message ?: error.javaClass.simpleName)
     }
 
@@ -162,19 +188,17 @@ class WipeController(private val app: Application, private val fs: FileSystemPor
 
     internal fun attachShred(spec: ShredSpec) {
         activeJobId = spec.jobId
-        thermalPaused = false
+        if (control == null) newControl()
         _state.value = WipeState.Shredding(spec, null, emptyList())
     }
 
     internal fun runShredBlocking(spec: ShredSpec, onProgress: (ShredProgress) -> Unit): List<ShredResult> {
-        val c = SimpleWipeControl()
-        control = c
+        val c = control ?: newControl()
         val keys = JobKeys.generate(spec.jobId)
-        val shredder = FileShredder(spec.algorithm, spec.verify, keys, c, onProgress = { p ->
-            throttleForHeat(c)
-            onProgress(p)
-        })
+        val shredder = FileShredder(spec.algorithm, spec.verify, keys, c, onProgress = onProgress)
+        // Never log names or URIs: logcat outlives the files and ends up in bug reports.
         Log.i(TAG, "shredding ${spec.uris.size} file(s) with ${spec.algorithmId}")
+        startThermalWatch(c)
         val results = ArrayList<ShredResult>(spec.uris.size)
         var cancelled = false
         try {
@@ -196,50 +220,75 @@ class WipeController(private val app: Application, private val fs: FileSystemPor
                 }
                 if (result.status == ShredStatus.CANCELLED) cancelled = true
                 results += result
-                val current = _state.value as? WipeState.Shredding
-                _state.value = WipeState.Shredding(spec, current?.progress, results.toList())
-            }
-        } finally {
-            keys.destroy()
-            spec.uris.forEach { uri ->
-                runCatching {
-                    app.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                val done = results.toList()
+                _state.update { current ->
+                    val s = current as? WipeState.Shredding
+                    WipeState.Shredding(spec, s?.progress, done, s?.pauseReason)
                 }
             }
+        } finally {
+            stopThermalWatch()
+            keys.destroy()
+            releaseGrants(app, spec.uris)
         }
         return results
     }
 
     internal fun publishShred(spec: ShredSpec, progress: ShredProgress) {
-        val current = _state.value as? WipeState.Shredding
-        _state.value = WipeState.Shredding(spec, progress, current?.done ?: emptyList())
+        _state.update { current ->
+            val s = current as? WipeState.Shredding
+            WipeState.Shredding(spec, progress, s?.done ?: emptyList(), if (control?.isPaused() == true) pauseReason else null)
+        }
     }
 
     internal fun finishShred(spec: ShredSpec, results: List<ShredResult>) {
         control = null
         activeJobId = null
-        Log.i(TAG, "shred finished: " + results.joinToString { "${it.name}=${it.status}" })
+        Log.i(TAG, "shred finished: " + results.groupingBy { it.status }.eachCount())
         _state.value = WipeState.ShredFinished(spec, results)
     }
 
     internal fun failShred(spec: ShredSpec, error: Throwable) {
         control = null
         activeJobId = null
-        Log.e(TAG, "shred failed", error)
+        stopThermalWatch()
+        releaseGrants(app, spec.uris)
+        Log.e(TAG, "shred failed: ${error.javaClass.simpleName}")
         val results = spec.names.map { ShredResult(it, 0, ShredStatus.FAILED, 0, spec.algorithm.passCount, null, false, false, false, emptyList(), error.message ?: error.javaClass.simpleName) }
         _state.value = WipeState.ShredFinished(spec, results)
     }
 
-    /** Pauses on severe heat and resumes when the device has cooled. Checked every few seconds. */
-    private fun throttleForHeat(c: SimpleWipeControl) {
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastThermalCheck < THERMAL_CHECK_MS) return
-        lastThermalCheck = now
-        val status = DeviceSensors.thermalStatus(app)
+    /**
+     * Pauses on severe heat and resumes when the device has cooled. Driven by the platform's
+     * thermal listener rather than by engine progress: a paused engine emits no progress, so a
+     * progress-driven check could pause a job but never resume it.
+     */
+    private fun startThermalWatch(c: SimpleWipeControl) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val pm = app.getSystemService(PowerManager::class.java) ?: return
+        stopThermalWatch()
+        val listener = PowerManager.OnThermalStatusChangedListener { status -> onThermalStatus(c, status) }
+        runCatching { pm.addThermalStatusListener(ContextCompat.getMainExecutor(app), listener) }
+            .onSuccess { thermalListener = listener }
+        onThermalStatus(c, DeviceSensors.thermalStatus(app))
+    }
+
+    private fun stopThermalWatch() {
+        val listener = thermalListener ?: return
+        thermalListener = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { app.getSystemService(PowerManager::class.java)?.removeThermalStatusListener(listener) }
+        }
+    }
+
+    @Synchronized
+    private fun onThermalStatus(c: SimpleWipeControl, status: Int) {
+        if (control !== c || status < 0) return
         if (!thermalPaused && DeviceSensors.isTooHotToWrite(status)) {
             thermalPaused = true
-            c.pause()
+            // Reason first, so the engine's "paused" progress already carries it.
             publishPauseReason("Paused: the device is too hot (${DeviceSensors.thermalLabel(status)}). Writing resumes when it cools.")
+            c.pause()
         } else if (thermalPaused && DeviceSensors.isCoolEnoughToStart(status)) {
             thermalPaused = false
             c.resume()
@@ -248,12 +297,35 @@ class WipeController(private val app: Application, private val fs: FileSystemPor
     }
 
     private fun publishPauseReason(reason: String?) {
-        val current = _state.value as? WipeState.Running ?: return
-        _state.value = current.copy(pauseReason = reason)
+        pauseReason = reason
+        _state.update { current ->
+            when (current) {
+                is WipeState.Running -> current.copy(pauseReason = reason)
+                is WipeState.Shredding -> current.copy(pauseReason = reason)
+                else -> current
+            }
+        }
     }
 
-    private companion object {
-        const val TAG = "Ashes"
-        const val THERMAL_CHECK_MS = 5_000L
+    companion object {
+        private const val TAG = "Ashes"
+
+        /**
+         * Gives back the persisted grants for picked documents. The system records persisted
+         * grants, document ids included (which spell out folder and file names), in its own
+         * storage; holding them a moment longer than needed leaves that trail behind.
+         */
+        fun releaseGrants(app: Application, uris: Collection<android.net.Uri>) {
+            for (uri in uris) {
+                runCatching {
+                    app.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }
+            }
+        }
+
+        /** Releases every persisted grant this app holds; used when no shred can be using them. */
+        fun releaseAllGrants(app: Application) {
+            releaseGrants(app, app.contentResolver.persistedUriPermissions.map { it.uri })
+        }
     }
 }

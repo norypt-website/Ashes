@@ -96,14 +96,13 @@ class FileShredder(
     private val control: WipeControl = SimpleWipeControl(),
     bufferBytes: Int = 4 * 1024 * 1024,
     private val onProgress: (ShredProgress) -> Unit = {},
-    random: SecureRandom = SecureRandom(),
+    private val random: SecureRandom = SecureRandom(),
 ) {
     private class Cancelled : RuntimeException("cancelled")
 
     private val buffer: ByteBuffer = ByteBuffer.allocateDirect(bufferBytes)
     private val expected = ByteArray(bufferBytes)
     private val actual = ByteArray(bufferBytes)
-    private val nameRandom = java.util.Random(random.nextLong())
 
     /** Shreds in order. After a cancellation the remaining targets are reported as [ShredStatus.SKIPPED]. */
     fun shredAll(targets: List<ShredTarget>): List<ShredResult> {
@@ -155,14 +154,36 @@ class FileShredder(
                     passesDone++
                 }
                 if (verify != VerifyMode.NONE && length > 0) {
-                    checkControl()
-                    file.dropCache()
                     val last = algorithm.passes.last()
                     val stream = PatternStreams.forPass(last.pattern, keys, last.index, FileKind.SHRED, index)
-                    verifyStats = verifyBack(file, stream, length) { done ->
+                    val reportVerify = { done: Long ->
                         onProgress(ShredProgress(index, count, target.displayName, ShredPhase.VERIFYING, last.index, algorithm.passCount, done, length))
                     }
-                    if (!verifyStats.passed) notes += "Verification found ${verifyStats.mismatchedBytes} mismatched bytes."
+                    checkControl()
+                    file.dropCache()
+                    var stats = verifyBack(file, stream, length, reportVerify)
+                    if (!stats.passed) {
+                        // A mismatch means the medium does not hold what the final pass wrote. Do
+                        // not delete on a doubt: rewrite the final pass once and read it back again.
+                        val first = stats
+                        checkControl()
+                        overwrite(file, stream, length) { done ->
+                            onProgress(ShredProgress(index, count, target.displayName, ShredPhase.OVERWRITING, last.index, algorithm.passCount, done, length))
+                        }
+                        try {
+                            file.fsync()
+                        } catch (e: IOException) {
+                            notes += "fsync failed after rewriting the final pass: ${describe(e)}"
+                        }
+                        file.dropCache()
+                        stats = verifyBack(file, stream, length, reportVerify)
+                        notes += if (stats.passed) {
+                            "Verification first found ${first.mismatchedBytes} mismatched bytes; the final pass was rewritten and then verified."
+                        } else {
+                            "Verification found ${stats.mismatchedBytes} mismatched bytes, also after rewriting the final pass."
+                        }
+                    }
+                    verifyStats = stats
                 }
                 onProgress(ShredProgress(index, count, target.displayName, ShredPhase.SCRUBBING, algorithm.passCount, algorithm.passCount, length, length))
                 try {
@@ -260,7 +281,7 @@ class FileShredder(
 
     private fun randomName(): String {
         val sb = StringBuilder(NAME_LENGTH)
-        repeat(NAME_LENGTH) { sb.append(ALPHABET[nameRandom.nextInt(ALPHABET.length)]) }
+        repeat(NAME_LENGTH) { sb.append(ALPHABET[random.nextInt(ALPHABET.length)]) }
         return sb.toString()
     }
 

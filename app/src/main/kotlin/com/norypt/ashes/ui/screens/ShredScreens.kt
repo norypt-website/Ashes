@@ -242,6 +242,7 @@ fun ShredRunningScreen(state: WipeState.Shredding, onCancel: () -> Unit) {
             }
             Text(p?.name ?: "Preparing…", style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             BrandProgress(fileFraction)
+            state.pauseReason?.let { Note(it, color = c.onAmberDim) }
             Text(
                 when (p?.phase) {
                     null -> "Opening the first file"

@@ -8,8 +8,15 @@ import java.nio.file.Path
 /** The device is full: nothing more could be written at this position. */
 class NoSpaceException(message: String = "No space left on device") : IOException(message)
 
-/** Free space as seen by an unprivileged process, in bytes, plus the filesystem block size. */
-data class SpaceInfo(val availableBytes: Long, val blockSize: Long)
+/**
+ * Free space as seen by an unprivileged process ([availableBytes], statvfs `f_bavail`), the
+ * filesystem block size, and the free space including blocks reserved for privileged processes
+ * ([freeBytes], `f_bfree`). The difference is space an app can never write to, so a free-space
+ * wipe cannot cover it; the outcome reports it instead of pretending otherwise.
+ */
+data class SpaceInfo(val availableBytes: Long, val blockSize: Long, val freeBytes: Long = availableBytes) {
+    val reservedBytes: Long get() = (freeBytes - availableBytes).coerceAtLeast(0)
+}
 
 /**
  * Everything the engine may do to storage. This is the only seam between the pure engine and a

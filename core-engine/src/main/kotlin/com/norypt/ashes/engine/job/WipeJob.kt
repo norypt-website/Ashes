@@ -32,6 +32,11 @@ data class WipeOptions(
     val nameScrubFiles: Int = 50_000,
     val nameLength: Int = 200,
     val topUpOnLaterPasses: Boolean = true,
+    /**
+     * Rounds of "settle" after pass 1: if space became free while the device was full (Android
+     * trims app caches under storage pressure, other apps delete files), fill and crumb it too.
+     */
+    val settleRounds: Int = 3,
     val sampleEvery: Int = 50,
     val journalCapacity: Long = 4L shl 20,
     val maxFillBytes: Long? = null,
@@ -42,6 +47,7 @@ data class WipeOptions(
         require(crumbTiers.zipWithNext().all { (a, b) -> a > b }) { "crumb tiers must descend" }
         require(nameLength in 120..250) { "scrub name length must be 120..250" }
         require(sampleEvery >= 1)
+        require(settleRounds >= 0)
         require(chunkBytes == null || chunkBytes >= 64) { "chunk must hold the header" }
         require(maxFillBytes == null || maxFillBytes >= 64)
     }

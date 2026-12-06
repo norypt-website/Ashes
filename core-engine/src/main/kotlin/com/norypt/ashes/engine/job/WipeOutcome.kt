@@ -53,6 +53,13 @@ data class WipeOutcome(
     val crumbFiles: Int,
     val crumbBytes: Long,
     val nameScrubFiles: Int,
+    /** Bytes claimed after the first fill because space was freed while the device was full. */
+    val settleBytes: Long = 0,
+    /**
+     * Free blocks reserved for privileged processes when the fill ended (`f_bfree - f_bavail`).
+     * No app can write there, so deleted data in those blocks is beyond this wipe's reach.
+     */
+    val reservedBytesUnreachable: Long = 0,
     val totalBytesWritten: Long,
     val passes: List<PassStats>,
     val verify: VerifyStats?,

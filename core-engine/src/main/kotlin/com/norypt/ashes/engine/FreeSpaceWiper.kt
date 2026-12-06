@@ -79,6 +79,8 @@ class FreeSpaceWiper(
     private var crumbBytes = 0L
     private var crumbCount = 0
     private var nameScrubCount = 0
+    private var settleBytes = 0L
+    private var reservedBytes = 0L
     private var totalBytesWritten = 0L
 
     private val startedAt = clock()
@@ -106,6 +108,8 @@ class FreeSpaceWiper(
             when (fillStop) {
                 FillStop.NO_SPACE -> {
                     if (opts.crumbs) crumbs(first)
+                    settle(first)
+                    reservedBytes = runCatching { fs.space(workspace).reservedBytes }.getOrDefault(0L)
                     if (opts.nameScrub) nameScrub()
                 }
                 FillStop.CAP_REACHED -> warnings += "Fill stopped at the developer cap: crumbs, name scrub and top-up were skipped. This was a partial wipe."
@@ -172,6 +176,8 @@ class FreeSpaceWiper(
             crumbFiles = crumbCount,
             crumbBytes = crumbBytes,
             nameScrubFiles = nameScrubCount,
+            settleBytes = settleBytes,
+            reservedBytesUnreachable = reservedBytes,
             totalBytesWritten = totalBytesWritten,
             passes = passStats.toList(),
             verify = verify,
@@ -204,14 +210,18 @@ class FreeSpaceWiper(
         log(RecordType.PHASE, a = Phase.PREPARING.ordinal, b = 1)
     }
 
-    /** Creates pattern files until the device is full (or the developer cap is reached). */
-    private fun fill(pass: WipePass, phaseForProgress: Phase): FillStop {
+    /**
+     * Creates pattern files until the device is full (or the developer cap is reached).
+     * With [phaseForProgress] other than FILLING it is a top-up inside another phase, and only
+     * the progress detail changes.
+     */
+    private fun fill(pass: WipePass, phaseForProgress: Phase, topUpDetail: String = "topping up newly freed space"): FillStop {
         val available = fs.space(workspace).availableBytes
         val cap = opts.maxFillBytes
         if (phaseForProgress == Phase.FILLING) {
             setPhase(Phase.FILLING, pass.index, total = if (cap != null) minOf(available, cap) else available)
         } else {
-            detail = "topping up newly freed space"
+            detail = topUpDetail
         }
         val chunk = opts.chunkBytes ?: autoChunk(available)
         while (true) {
@@ -283,6 +293,27 @@ class FreeSpaceWiper(
             }
         }
         emit(force = true)
+    }
+
+    /**
+     * While the device sat full, Android may have freed space behind our back: under storage
+     * pressure it trims other apps' caches, and other apps delete files. Those freshly freed
+     * blocks held data a moment ago (cached thumbnails of a deleted photo, say), so they are
+     * claimed with the same pattern. Bounded: a few rounds, each only while at least one whole
+     * block is available again.
+     */
+    private fun settle(pass: WipePass) {
+        repeat(opts.settleRounds) {
+            checkControl()
+            val space = fs.space(workspace)
+            if (space.availableBytes < maxOf(space.blockSize, FillHeader.SIZE.toLong())) return
+            val before = fillBytes + crumbBytes
+            fill(pass, Phase.CRUMBS, topUpDetail = "claiming space freed while the device was full")
+            if (opts.crumbs) crumbs(pass)
+            val gained = fillBytes + crumbBytes - before
+            settleBytes += gained
+            if (gained == 0L) return
+        }
     }
 
     /** Churns our own directory's slack with long random names, then deletes them all. */
