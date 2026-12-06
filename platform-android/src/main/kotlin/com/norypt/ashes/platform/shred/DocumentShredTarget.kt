@@ -84,8 +84,15 @@ object Documents {
 }
 
 /**
- * A picked document as the shredder sees it. Rename returns the new URI from the provider and
- * the target follows it, so the later delete hits the renamed document.
+ * A picked document as the shredder sees it.
+ *
+ * It is never renamed. A rename gives the document a new URI, and the providers behind the
+ * system picker do not extend the app's grant to it: on a Pixel 9 with Android 17 both the
+ * Downloads and the device-storage provider answered the next call (second rename or delete)
+ * with "Permission Denial", leaving an emptied file with a random name that could no longer be
+ * deleted. Deleting is what counts; on F2FS a rename would not reliably erase the old name from
+ * the directory block anyway. [rename] stays implemented, following the provider's new URI, for
+ * a future provider that keeps access, but [renameKeepsAccess] keeps the shredder from using it.
  */
 class DocumentShredTarget(private val resolver: ContentResolver, info: DocumentInfo) : ShredTarget {
     var uri: Uri = info.uri
@@ -94,6 +101,8 @@ class DocumentShredTarget(private val resolver: ContentResolver, info: DocumentI
     override val displayName: String = info.name
     override val sizeBytes: Long = info.sizeBytes.coerceAtLeast(0)
     private val canRename = info.canRename
+
+    override val renameKeepsAccess: Boolean get() = false
 
     override fun openReadWrite(): BlockFile {
         // "rw", never "rwt": truncating first would free the blocks before they are overwritten.

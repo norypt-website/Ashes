@@ -60,8 +60,18 @@ object Notifications {
         } else {
             builder.setProgress(0, 0, true)
         }
-        return builder.build()
+        return builder.private(context, CHANNEL_PROGRESS).build()
     }
+
+    /** Shown for the instant the service needs to be in the foreground without a job (see WipeService.refuseStart). */
+    fun starting(context: Context): Notification =
+        Notification.Builder(context, CHANNEL_PROGRESS)
+            .setSmallIcon(R.drawable.ic_stat_ashes)
+            .setContentTitle(context.getString(R.string.app_name))
+            .setContentText(context.getString(R.string.notif_preparing))
+            .setOnlyAlertOnce(true)
+            .private(context, CHANNEL_PROGRESS)
+            .build()
 
     fun result(context: Context, spec: JobSpec, outcome: WipeOutcome?): Notification {
         val title = when (outcome?.status) {
@@ -81,6 +91,7 @@ object Notifications {
             .setContentText(text)
             .setAutoCancel(true)
             .setContentIntent(openApp(context))
+            .private(context, CHANNEL_RESULT)
             .build()
     }
 
@@ -88,7 +99,9 @@ object Notifications {
         val text = if (p == null) {
             context.getString(R.string.notif_preparing)
         } else {
-            "File ${p.fileIndex + 1} of ${p.fileCount} · ${p.name} · " + when (p.phase) {
+            // Never the file name: notifications are mirrored to watches, shown on the lock screen
+            // and kept in the system's notification history long after the file is gone.
+            "File ${p.fileIndex + 1} of ${p.fileCount} · " + when (p.phase) {
                 com.norypt.ashes.engine.shred.ShredPhase.OVERWRITING -> "pass ${p.passIndex} of ${p.passCount}"
                 com.norypt.ashes.engine.shred.ShredPhase.VERIFYING -> "verifying"
                 com.norypt.ashes.engine.shred.ShredPhase.SCRUBBING -> "scrubbing"
@@ -105,7 +118,7 @@ object Notifications {
             .setContentIntent(openApp(context))
             .addAction(action(context, WipeService.ACTION_CANCEL, context.getString(R.string.notif_cancel)))
         if (p != null && p.bytesTotal > 0) builder.setProgress(1000, ((p.bytesDone.toDouble() / p.bytesTotal) * 1000).toInt(), false) else builder.setProgress(0, 0, true)
-        return builder.build()
+        return builder.private(context, CHANNEL_PROGRESS).build()
     }
 
     fun shredResult(context: Context, spec: ShredSpec, results: List<com.norypt.ashes.engine.shred.ShredResult>?): Notification {
@@ -121,6 +134,7 @@ object Notifications {
             .setContentText(spec.algorithm.name)
             .setAutoCancel(true)
             .setContentIntent(openApp(context))
+            .private(context, CHANNEL_RESULT)
             .build()
     }
 
@@ -134,6 +148,19 @@ object Notifications {
         Phase.RELEASING -> "giving the space back"
         Phase.DONE -> "done"
     }
+
+    /**
+     * Details only on an unlocked screen. On the lock screen, and wherever the system shows the
+     * public version, all that appears is that Ashes is working or has finished.
+     */
+    private fun Notification.Builder.private(context: Context, channel: String): Notification.Builder =
+        setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(
+            Notification.Builder(context, channel)
+                .setSmallIcon(R.drawable.ic_stat_ashes)
+                .setContentTitle(context.getString(R.string.app_name))
+                .setContentText(context.getString(R.string.notif_public_text))
+                .build(),
+        )
 
     private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
         context,

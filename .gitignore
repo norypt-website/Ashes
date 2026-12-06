@@ -1,6 +1,8 @@
 # Gradle
 .gradle/
 build/
+# CMake/NDK intermediates of the native helper
+.cxx/
 !gradle/wrapper/gradle-wrapper.jar
 # Machine-specific
 local.properties

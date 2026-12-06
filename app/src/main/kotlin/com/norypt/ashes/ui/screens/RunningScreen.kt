@@ -86,7 +86,7 @@ fun RunningScreen(state: WipeState.Running, onPause: () -> Unit, onResume: () ->
             SectionLabel("Live")
             val remaining = Estimates.remainingMillis(p, state.spec.verify)?.let { "≈ " + Bytes.duration(it) } ?: "estimating…"
             val tiles = listOf(
-                "Speed" to (if (p.bytesPerSecond > 0) Bytes.rate(p.bytesPerSecond) else "measuring…"),
+                "Speed" to (if (p.bytesPerSecond >= 1024) Bytes.rate(p.bytesPerSecond) else "measuring…"),
                 "Remaining" to remaining,
                 "This step" to "${Bytes.human(p.passBytesDone)} of ${Bytes.human(p.passBytesTotal)}",
                 "Written so far" to Bytes.human(p.totalBytesWritten),

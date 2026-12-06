@@ -22,5 +22,6 @@
     <string name="notif_result_text">%1$s written · %2$s</string>
     <string name="notif_shredding_title">Shredding %1$d file(s)</string>
     <string name="notif_shred_done_title">%1$d file(s) shredded</string>
+    <string name="notif_public_text">Working on a wipe or shred. Unlock for details.</string>
     <string name="notif_shred_partial_title">%1$d of %2$d files shredded</string>
 </resources>

@@ -24,7 +24,7 @@ class AndroidFileSystemPort : FileSystemPort {
 
     override fun space(dir: Path): SpaceInfo = Errno.call {
         val st = Os.statvfs(dir.toString())
-        SpaceInfo(availableBytes = st.f_bavail * st.f_frsize, blockSize = st.f_bsize)
+        SpaceInfo(availableBytes = st.f_bavail * st.f_frsize, blockSize = st.f_bsize, freeBytes = st.f_bfree * st.f_frsize)
     }
 
     override fun exists(path: Path): Boolean = File(path.toString()).exists()

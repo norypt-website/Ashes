@@ -76,6 +76,33 @@ class FreeSpaceWiperTest {
     }
 
     @Test
+    fun nameScrubRunsEvenWhenAFullDeviceCannotCreateEntries() {
+        // F2FS on a Pixel 9: once the fill has taken the last block, mkdir and create fail too.
+        // The scrub must make room, run, and give the room back to the pattern afterwards.
+        val fs = EngineFixtures.fs(entriesNeedSpace = true)
+        val before = fs.snapshot()
+        val freeBefore = fs.freeBytes
+        val freeIds = fs.freeBlockIds()
+        fs.stainFreeBlocks(marker)
+
+        val job = EngineFixtures.job()
+        val outcome = run(fs, job)
+
+        assertEquals(OutcomeStatus.COMPLETED, outcome.status, outcome.toString())
+        assertTrue(outcome.warnings.isEmpty(), outcome.warnings.toString())
+        assertTrue(outcome.nameScrubFiles > 0, "name scrub created nothing")
+        assertTrue(outcome.verify!!.passed, "verify: ${outcome.verify}")
+        assertSameFiles(before, fs.snapshot())
+        assertEquals(freeBefore, fs.freeBytes)
+        assertTrue(noWorkspaceLeft(fs))
+        assertEquals(0, freeIds.count { b -> fs.blockBytes(b).count { it == marker } > fs.blockSize / 2 }, "stained free blocks still carry the marker")
+        assertTrue(
+            outcome.bytesFilled + outcome.crumbBytes >= freeBefore - job.options.journalCapacity - fs.blockSize,
+            "filled ${outcome.bytesFilled} + crumbs ${outcome.crumbBytes} of $freeBefore",
+        )
+    }
+
+    @Test
     fun laterPassesRewriteEveryFormerlyFreeBlockInPlace() {
         val fs = EngineFixtures.fs()
         val freeIds = fs.freeBlockIds()
@@ -99,6 +126,44 @@ class FreeSpaceWiperTest {
         }
         val journalBlocks = (EngineFixtures.options().journalCapacity / fs.blockSize).toInt()
         assertTrue(fullyAA >= freeIds.size - outcome.fillFiles - outcome.crumbFiles - journalBlocks)
+    }
+
+    @Test
+    fun spaceFreedWhileTheDeviceIsFullIsClaimedToo() {
+        // Android trims other apps' caches when storage runs out. Those blocks held data until a
+        // moment ago, so the wipe must not stop at the first ENOSPC and leave them behind.
+        val fs = EngineFixtures.fs()
+        val cache = EngineFixtures.appDir.resolve("cache").resolve("thumb-of-a-deleted-photo.jpg")
+        fs.putFile(cache, ByteArray(96 * 1024.toInt()) { marker })
+        val cacheBlocks = fs.blocksOf(cache)
+        var trimmed = false
+        fs.opHook = { op, _ ->
+            // The device has just run out of space: "the system" reacts by deleting a cache file.
+            if (!trimmed && op == "fsync" && fs.freeBlocks == 0) {
+                trimmed = true
+                fs.opHook = null
+                fs.delete(cache)
+            }
+        }
+        val freeIds = fs.freeBlockIds()
+        fs.stainFreeBlocks(marker)
+
+        // Crumbs off, so only the settle phase can pick up the freed blocks.
+        val outcome = run(fs, EngineFixtures.job(options = EngineFixtures.options(crumbs = false)))
+
+        assertTrue(trimmed)
+        assertEquals(OutcomeStatus.COMPLETED, outcome.status, outcome.toString())
+        assertTrue(outcome.settleBytes >= 64 * KIB, "settle claimed ${outcome.settleBytes} bytes")
+        val stillMarked = (freeIds + cacheBlocks).count { b -> fs.blockBytes(b).count { it == marker } > fs.blockSize / 2 }
+        assertEquals(0, stillMarked, "blocks freed during the fill still carry the old data")
+        assertTrue(noWorkspaceLeft(fs))
+    }
+
+    @Test
+    fun reservedSpaceIsReportedAsUnreachable() {
+        val info = com.norypt.ashes.engine.fs.SpaceInfo(availableBytes = 1000, blockSize = 4096, freeBytes = 129_000)
+        assertEquals(128_000, info.reservedBytes)
+        assertEquals(0, com.norypt.ashes.engine.fs.SpaceInfo(availableBytes = 5, blockSize = 4096).reservedBytes)
     }
 
     @Test
