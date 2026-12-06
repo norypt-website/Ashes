@@ -27,7 +27,8 @@ object Estimates {
 
     /** Remaining time from live progress, or null until a rate is known. */
     fun remainingMillis(p: Progress, verify: VerifyMode): Long? {
-        if (p.bytesPerSecond <= 0 || p.passBytesTotal <= 0) return null
+        // Below 1 KB/s there is no meaningful rate (a stalled or just-started phase).
+        if (p.bytesPerSecond < 1024 || p.passBytesTotal <= 0) return null
         val perPass = p.passBytesTotal.toDouble()
         val leftThisPhase = (p.passBytesTotal - p.passBytesDone).coerceAtLeast(0).toDouble()
         val passesLeft = when (p.phase) {

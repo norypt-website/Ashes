@@ -52,7 +52,7 @@ class WipeService : Service() {
             ACTION_SHRED -> {
                 val spec = ShredSpec.fromIntent(intent)
                 when {
-                    spec == null -> { Log.w(TAG, "shred start without a valid spec"); if (running == null) stopSelf() }
+                    spec == null -> refuseStart(startId, "shred start without a valid spec")
                     running != null -> Log.w(TAG, "a job is already running; ignoring shred start")
                     else -> startShredJob(spec)
                 }
@@ -60,13 +60,36 @@ class WipeService : Service() {
             else -> {
                 val spec = intent?.let { JobSpec.fromIntent(it) }
                 when {
-                    spec == null -> { Log.w(TAG, "start without a valid job spec; stopping"); if (running == null) stopSelf() }
+                    spec == null -> refuseStart(startId, "start without a valid job spec")
                     running != null -> Log.w(TAG, "a job is already running; ignoring second start")
                     else -> startJob(spec)
                 }
             }
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * Turns down a start request that names no valid job. Starts always arrive through
+     * startForegroundService, and Android kills the whole app if such a service stops without
+     * having called startForeground. So it enters the foreground first, then leaves at once.
+     * While a job runs, the service is already in the foreground and keeps going untouched.
+     */
+    private fun refuseStart(startId: Int, why: String) {
+        Log.w(TAG, "$why; ignoring")
+        if (running != null) return
+        try {
+            ServiceCompat.startForeground(
+                this,
+                Notifications.ID_PROGRESS,
+                Notifications.starting(this),
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
+            )
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        } catch (e: Exception) {
+            Log.w(TAG, "could not enter the foreground to refuse a start: ${e.javaClass.simpleName}")
+        }
+        stopSelf(startId)
     }
 
     private fun startJob(spec: JobSpec) {

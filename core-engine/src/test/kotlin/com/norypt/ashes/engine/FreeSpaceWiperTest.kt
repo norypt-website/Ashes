@@ -76,6 +76,33 @@ class FreeSpaceWiperTest {
     }
 
     @Test
+    fun nameScrubRunsEvenWhenAFullDeviceCannotCreateEntries() {
+        // F2FS on a Pixel 9: once the fill has taken the last block, mkdir and create fail too.
+        // The scrub must make room, run, and give the room back to the pattern afterwards.
+        val fs = EngineFixtures.fs(entriesNeedSpace = true)
+        val before = fs.snapshot()
+        val freeBefore = fs.freeBytes
+        val freeIds = fs.freeBlockIds()
+        fs.stainFreeBlocks(marker)
+
+        val job = EngineFixtures.job()
+        val outcome = run(fs, job)
+
+        assertEquals(OutcomeStatus.COMPLETED, outcome.status, outcome.toString())
+        assertTrue(outcome.warnings.isEmpty(), outcome.warnings.toString())
+        assertTrue(outcome.nameScrubFiles > 0, "name scrub created nothing")
+        assertTrue(outcome.verify!!.passed, "verify: ${outcome.verify}")
+        assertSameFiles(before, fs.snapshot())
+        assertEquals(freeBefore, fs.freeBytes)
+        assertTrue(noWorkspaceLeft(fs))
+        assertEquals(0, freeIds.count { b -> fs.blockBytes(b).count { it == marker } > fs.blockSize / 2 }, "stained free blocks still carry the marker")
+        assertTrue(
+            outcome.bytesFilled + outcome.crumbBytes >= freeBefore - job.options.journalCapacity - fs.blockSize,
+            "filled ${outcome.bytesFilled} + crumbs ${outcome.crumbBytes} of $freeBefore",
+        )
+    }
+
+    @Test
     fun laterPassesRewriteEveryFormerlyFreeBlockInPlace() {
         val fs = EngineFixtures.fs()
         val freeIds = fs.freeBlockIds()

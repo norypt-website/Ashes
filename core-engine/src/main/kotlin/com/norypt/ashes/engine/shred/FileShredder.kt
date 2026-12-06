@@ -29,6 +29,14 @@ interface ShredTarget {
 
     fun openReadWrite(): BlockFile
 
+    /**
+     * Whether the shredder may still reach the file after renaming it. When false the shredder
+     * never renames: deleting the file matters more than changing its name first. Android's
+     * document providers (Android 17, at least) withdraw the app's access to a document the
+     * moment it is renamed, so a renamed document could no longer be deleted.
+     */
+    val renameKeepsAccess: Boolean get() = true
+
     /** Renames the document. Returns false when the provider cannot; never throws for that. */
     fun rename(newName: String): Boolean
 
@@ -81,9 +89,9 @@ data class ShredResult(
 
 /**
  * Overwrites a document in place for every pass of the algorithm, verifies the last pass,
- * truncates it, renames it twice so the original name leaves the directory entry, and deletes
- * it. Each step after the overwrite is best effort and reported; the overwrite and the delete
- * are the ones that decide success.
+ * truncates it, renames it twice when the target keeps access across a rename
+ * ([ShredTarget.renameKeepsAccess]), and deletes it. Each step after the overwrite is best
+ * effort and reported; the overwrite and the delete are the ones that decide success.
  *
  * On a copy-on-write filesystem (F2FS on most modern phones) an in-place rewrite may land in
  * new blocks. The engine cannot see that; the caller decides whether to recommend a
@@ -196,12 +204,21 @@ class FileShredder(
                 file.close()
             }
 
-            val renamed = try {
-                target.rename(randomName()) && target.rename(randomName())
-            } catch (e: Exception) {
-                false
+            var renamed = false
+            if (target.renameKeepsAccess) {
+                val first = try {
+                    target.rename(randomName())
+                } catch (e: Exception) {
+                    false
+                }
+                renamed = first && try {
+                    target.rename(randomName())
+                } catch (e: Exception) {
+                    false
+                }
+                if (!first) notes += "The provider does not allow renaming, so the original file name may stay in the directory until the slot is reused."
+                else if (!renamed) notes += "Renamed once; the provider refused the second rename."
             }
-            if (!renamed) notes += "The provider does not allow renaming, so the original file name may stay in the directory until the slot is reused."
 
             onProgress(ShredProgress(index, count, target.displayName, ShredPhase.DELETING, algorithm.passCount, algorithm.passCount, length, length))
             val deleted = try {

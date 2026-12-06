@@ -30,6 +30,8 @@ class InMemoryFileSystem(
     val blockSize: Int = 4096,
     private val maxEntriesPerDir: Int = Int.MAX_VALUE,
     seed: Long = 1,
+    /** Like F2FS: with no free block left, not even an empty file or directory can be created. */
+    private val entriesNeedSpace: Boolean = false,
 ) : FileSystemPort {
 
     sealed class Node {
@@ -152,6 +154,7 @@ class InMemoryFileSystem(
         val (parent, name) = parentAndName(dir)
         if (parent.entries.containsKey(name)) throw IOException("exists: $dir")
         if (parent.entries.size >= maxEntriesPerDir) throw NoSpaceException("directory full")
+        if (entriesNeedSpace && free.isEmpty()) throw NoSpaceException()
         parent.entries[name] = Node.Dir()
     }
 
@@ -166,6 +169,7 @@ class InMemoryFileSystem(
         val (parent, name) = parentAndName(path)
         if (parent.entries.containsKey(name)) throw IOException("exists: $path")
         if (parent.entries.size >= maxEntriesPerDir) throw NoSpaceException("directory full")
+        if (entriesNeedSpace && free.isEmpty()) throw NoSpaceException()
         val node = Node.File()
         parent.entries[name] = node
         return MemFile(node, path)
