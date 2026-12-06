@@ -63,6 +63,16 @@ object Notifications {
         return builder.private(context, CHANNEL_PROGRESS).build()
     }
 
+    /** Shown for the instant the service needs to be in the foreground without a job (see WipeService.refuseStart). */
+    fun starting(context: Context): Notification =
+        Notification.Builder(context, CHANNEL_PROGRESS)
+            .setSmallIcon(R.drawable.ic_stat_ashes)
+            .setContentTitle(context.getString(R.string.app_name))
+            .setContentText(context.getString(R.string.notif_preparing))
+            .setOnlyAlertOnce(true)
+            .private(context, CHANNEL_PROGRESS)
+            .build()
+
     fun result(context: Context, spec: JobSpec, outcome: WipeOutcome?): Notification {
         val title = when (outcome?.status) {
             OutcomeStatus.COMPLETED -> context.getString(R.string.notif_done_title)

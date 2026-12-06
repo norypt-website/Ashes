@@ -42,7 +42,7 @@ so every failure keeps its errno; the tests implement it as an in-memory block d
 | Fill (pass 1) | `fill-NNNNNN.shred` files of ~1 GiB with the pass-1 pattern; fsync + `fadvise(DONTNEED)` per file | `ENOSPC`, or the developer cap |
 | Crumbs | files of 1 MiB, 64 KiB, 4 KiB, 512 B, 64 B until each size fails | header no longer fits |
 | Settle | if a whole block became free while the device sat full (Android trims caches under storage pressure), fill and crumb again; then record `f_bfree - f_bavail`, the reserve no app can reach | 3 rounds, or nothing freed |
-| Name scrub | up to 50 000 zero-length files with 200-char random names in `names/`, then deleted | count, or `ENOSPC` on entries |
+| Name scrub | up to 50 000 zero-length files with 200-char random names in `names/`, then deleted. On a volume too full to create an entry (F2FS needs a free block per inode), one fill file is deleted first and the room is filled again afterwards | count, or `ENOSPC` on entries |
 | Overwrite (passes 2..n) | rewrite every owned file in place, header included; then top up newly freed space | |
 | Verify | drop cache, read back, compare with the regenerated stream (full or 2 % sampled) | |
 | Release | sweep the workspace through the guard, fsync, rmdir | always runs, also on cancel and failure |
@@ -55,12 +55,17 @@ The master seed is 32 bytes from `SecureRandom`, zeroed at release.
 
 `FileShredder` in `core-engine` acts only on `ShredTarget`s it is handed: open read-write,
 overwrite every pass with the same keyed streams (file kind `SHRED`, one nonce per file),
-verify the final pass, truncate to zero, rename twice, delete. It has no way to list or open
+verify the final pass (rewriting and re-verifying it once on a mismatch), truncate to zero,
+rename twice if the target keeps access across a rename, delete. It has no way to list or open
 anything else. `platform-android` implements the target over `DocumentsContract`
-(`DocumentShredTarget`), which follows the URI the provider returns from each rename so the
-delete hits the renamed document. Files come from `ACTION_OPEN_DOCUMENT` with persistable
-grants, taken when picked and released when the job ends. The overwrite and the delete decide
-success; truncate and rename are best effort and reported.
+(`DocumentShredTarget`). Documents are not renamed: on Android 17 the Downloads and
+device-storage providers give a renamed document a new URI without extending the app's grant
+to it, so the following delete fails with "Permission Denial" and leaves an emptied file under
+a random name (found on a Pixel 9). The delete matters more than the name; on F2FS a rename
+does not reliably erase the old name from the directory block anyway. Files come from
+`ACTION_OPEN_DOCUMENT` with persistable grants, taken when picked, released as soon as a file
+leaves the selection or the job ends, and swept at every launch. The overwrite and the delete
+decide success; truncate is best effort and reported.
 
 ## Testing
 

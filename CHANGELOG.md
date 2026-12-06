@@ -22,6 +22,16 @@ Fixes
   through the platform's thermal listener, and the shred screen shows the reason.
 - A cancel tapped while a job was starting could be lost; the job now sees it immediately.
 - A stale notification button no longer leaves the service running with no job.
+- Shredding a file from the system picker failed on Android 17: after the first rename the
+  provider withdrew the app's access, so the file stayed behind, emptied, under a random name.
+  Documents are no longer renamed before the delete.
+- A start request without a valid job crashed the app (`ForegroundServiceDidNotStartInTime`);
+  it is now refused cleanly.
+- The name scrub never ran on a real phone: on a full F2FS volume not even an empty directory
+  can be created, so every full wipe reported "Name scrub skipped". The wipe now gives one fill
+  file back, runs the scrub, and fills that room again before verifying.
+- During verification the screen showed 0 B/s and a remaining time of billions of hours; the
+  read speed is now measured.
 
 Privacy
 - File names no longer appear in notifications or in logs. Notifications show a redacted

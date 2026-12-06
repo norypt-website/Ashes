@@ -91,7 +91,7 @@ fun ShredFilesScreen(
             border = BorderStroke(1.dp, c.border),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = c.text),
         ) { Text("Add more files") }
-        Note("Files are opened through the system file picker's own provider, overwritten in place, renamed twice, emptied and deleted. Cloud documents with no local bytes cannot be shredded here.")
+        Note("Files are opened through the system file picker's own provider, overwritten in place, verified, emptied and deleted. Cloud documents with no local bytes cannot be shredded here.")
     }
 }
 
