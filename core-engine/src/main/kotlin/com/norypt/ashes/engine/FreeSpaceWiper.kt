@@ -79,6 +79,8 @@ class FreeSpaceWiper(
     private var crumbBytes = 0L
     private var crumbCount = 0
     private var nameScrubCount = 0
+    private var settleBytes = 0L
+    private var reservedBytes = 0L
     private var totalBytesWritten = 0L
 
     private val startedAt = clock()
@@ -106,7 +108,9 @@ class FreeSpaceWiper(
             when (fillStop) {
                 FillStop.NO_SPACE -> {
                     if (opts.crumbs) crumbs(first)
-                    if (opts.nameScrub) nameScrub()
+                    settle(first)
+                    reservedBytes = runCatching { fs.space(workspace).reservedBytes }.getOrDefault(0L)
+                    if (opts.nameScrub) nameScrubWithRoom(first)
                 }
                 FillStop.CAP_REACHED -> warnings += "Fill stopped at the developer cap: crumbs, name scrub and top-up were skipped. This was a partial wipe."
                 FillStop.NOT_RUN -> Unit
@@ -172,6 +176,8 @@ class FreeSpaceWiper(
             crumbFiles = crumbCount,
             crumbBytes = crumbBytes,
             nameScrubFiles = nameScrubCount,
+            settleBytes = settleBytes,
+            reservedBytesUnreachable = reservedBytes,
             totalBytesWritten = totalBytesWritten,
             passes = passStats.toList(),
             verify = verify,
@@ -204,14 +210,18 @@ class FreeSpaceWiper(
         log(RecordType.PHASE, a = Phase.PREPARING.ordinal, b = 1)
     }
 
-    /** Creates pattern files until the device is full (or the developer cap is reached). */
-    private fun fill(pass: WipePass, phaseForProgress: Phase): FillStop {
+    /**
+     * Creates pattern files until the device is full (or the developer cap is reached).
+     * With [phaseForProgress] other than FILLING it is a top-up inside another phase, and only
+     * the progress detail changes.
+     */
+    private fun fill(pass: WipePass, phaseForProgress: Phase, topUpDetail: String = "topping up newly freed space"): FillStop {
         val available = fs.space(workspace).availableBytes
         val cap = opts.maxFillBytes
         if (phaseForProgress == Phase.FILLING) {
             setPhase(Phase.FILLING, pass.index, total = if (cap != null) minOf(available, cap) else available)
         } else {
-            detail = "topping up newly freed space"
+            detail = topUpDetail
         }
         val chunk = opts.chunkBytes ?: autoChunk(available)
         while (true) {
@@ -285,15 +295,79 @@ class FreeSpaceWiper(
         emit(force = true)
     }
 
-    /** Churns our own directory's slack with long random names, then deletes them all. */
-    private fun nameScrub() {
+    /**
+     * While the device sat full, Android may have freed space behind our back: under storage
+     * pressure it trims other apps' caches, and other apps delete files. Those freshly freed
+     * blocks held data a moment ago (cached thumbnails of a deleted photo, say), so they are
+     * claimed with the same pattern. Bounded: a few rounds, each only while at least one whole
+     * block is available again.
+     */
+    private fun settle(pass: WipePass) {
+        repeat(opts.settleRounds) {
+            checkControl()
+            val space = fs.space(workspace)
+            if (space.availableBytes < maxOf(space.blockSize, FillHeader.SIZE.toLong())) return
+            val before = fillBytes + crumbBytes
+            fill(pass, Phase.CRUMBS, topUpDetail = "claiming space freed while the device was full")
+            if (opts.crumbs) crumbs(pass)
+            val gained = fillBytes + crumbBytes - before
+            settleBytes += gained
+            if (gained == 0L) return
+        }
+    }
+
+    /**
+     * A device that is full to the last block cannot create even an empty directory (F2FS needs a
+     * node block for each new inode), so on a real phone the scrub would be skipped on every full
+     * wipe. When the scrub is blocked that way, one fill file is given back first (its blocks hold
+     * only our pattern) and the scrub runs again. After it has deleted its names, a top-up claims
+     * that space again, along with the blocks the scrub's own entries used.
+     */
+    private fun nameScrubWithRoom(pass: WipePass) {
+        if (!nameScrub(blockedIsQuiet = true)) return
+        val blockSize = runCatching { fs.space(workspace).blockSize }.getOrDefault(4096L)
+        val room = (opts.nameScrubFiles.toLong() + 64) * blockSize
+        val fills = owned.filter { it.kind == FileKind.FILL && it.createdInPass == pass.index }
+        val victim = fills.filter { it.length >= room }.minByOrNull { it.length } ?: fills.maxByOrNull { it.length }
+        var gaveBack = false
+        if (victim != null) {
+            try {
+                requireGuard().deleteOwned(victim.path)
+                owned.remove(victim)
+                fillBytes -= victim.length
+                gaveBack = true
+            } catch (e: Exception) {
+                warnings += "Could not make room for the name scrub: ${describe(e)}"
+            }
+        }
+        if (!gaveBack) {
+            warnings += "Name scrub skipped: the device is full and no room could be made."
+            return
+        }
+        nameScrub(blockedIsQuiet = false)
+        setPhase(Phase.CRUMBS, pass.index, total = 0)
+        fill(pass, Phase.CRUMBS, topUpDetail = "reclaiming the room the name scrub used")
+        if (opts.crumbs) crumbs(pass)
+    }
+
+    /**
+     * Churns our own directory's slack with long random names, then deletes them all.
+     * Returns true when no space stopped it before its first name; with [blockedIsQuiet] that is
+     * left to the caller to handle instead of being reported as a warning.
+     */
+    private fun nameScrub(blockedIsQuiet: Boolean): Boolean {
         setPhase(Phase.NAME_SCRUB, 1, total = opts.nameScrubFiles.toLong())
         try {
             fs.mkdir(namesDir)
+        } catch (e: NoSpaceException) {
+            if (blockedIsQuiet) return true
+            warnings += "Name scrub skipped: ${describe(e)}"
+            return false
         } catch (e: IOException) {
             warnings += "Name scrub skipped: ${describe(e)}"
-            return
+            return false
         }
+        var blocked = false
         val created = ArrayList<Path>(minOf(opts.nameScrubFiles, 65_536))
         try {
             for (i in 0 until opts.nameScrubFiles) {
@@ -308,6 +382,7 @@ class FreeSpaceWiper(
                 try {
                     fs.create(p).close()
                 } catch (e: NoSpaceException) {
+                    blocked = created.isEmpty() && blockedIsQuiet
                     break
                 } catch (e: IOException) {
                     warnings += "Name scrub stopped early: ${describe(e)}"
@@ -333,6 +408,7 @@ class FreeSpaceWiper(
             runCatching { g.removeNamesDir() }
         }
         emit(force = true)
+        return blocked
     }
 
     /** Rewrites every owned file in place with the pass pattern, then tops up newly freed space. */
@@ -391,6 +467,10 @@ class FreeSpaceWiper(
         val pass = algorithm.passes.last()
         val t0 = clock()
         setPhase(Phase.VERIFYING, pass.index, total = owned.sumOf { it.length })
+        // Reading has its own speed: start the rate afresh instead of decaying the write rate.
+        rateWindowStart = clock()
+        rateWindowBytes = 0
+        bytesPerSecond = 0.0
         // Heap arrays, not direct buffers: comparing is a tight loop over byte[] with a bulk
         // Arrays.equals fast path, instead of one native accessor call per long, which made
         // verification the slowest phase by a factor of three on a Pixel 9.
@@ -449,6 +529,7 @@ class FreeSpaceWiper(
                     off += n
                     k++
                     passBytesDone += n
+                    rateWindowBytes += n
                     emit()
                     checkControl()
                 }

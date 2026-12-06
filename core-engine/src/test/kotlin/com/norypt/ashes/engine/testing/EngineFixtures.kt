@@ -20,8 +20,8 @@ object EngineFixtures {
     const val MIB = 1024L * 1024L
     const val KIB = 1024L
 
-    fun fs(capacity: Long = 8 * MIB, maxEntriesPerDir: Int = Int.MAX_VALUE, seed: Long = 7): InMemoryFileSystem =
-        InMemoryFileSystem(capacity, blockSize = 4096, maxEntriesPerDir = maxEntriesPerDir, seed = seed).also {
+    fun fs(capacity: Long = 8 * MIB, maxEntriesPerDir: Int = Int.MAX_VALUE, seed: Long = 7, entriesNeedSpace: Boolean = false): InMemoryFileSystem =
+        InMemoryFileSystem(capacity, blockSize = 4096, maxEntriesPerDir = maxEntriesPerDir, seed = seed, entriesNeedSpace = entriesNeedSpace).also {
             it.mkdirs(appDir)
             it.mkdirs(appDir.resolve("cache"))
             it.mkdirs(userDir.resolve("DCIM"))

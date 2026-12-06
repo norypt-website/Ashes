@@ -91,7 +91,7 @@ fun ShredFilesScreen(
             border = BorderStroke(1.dp, c.border),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = c.text),
         ) { Text("Add more files") }
-        Note("Files are opened through the system file picker's own provider, overwritten in place, renamed twice, emptied and deleted. Cloud documents with no local bytes cannot be shredded here.")
+        Note("Files are opened through the system file picker's own provider, overwritten in place, verified, emptied and deleted. Cloud documents with no local bytes cannot be shredded here.")
     }
 }
 
@@ -242,12 +242,13 @@ fun ShredRunningScreen(state: WipeState.Shredding, onCancel: () -> Unit) {
             }
             Text(p?.name ?: "Preparing…", style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             BrandProgress(fileFraction)
+            state.pauseReason?.let { Note(it, color = c.onAmberDim) }
             Text(
                 when (p?.phase) {
                     null -> "Opening the first file"
                     ShredPhase.OVERWRITING -> "Pass ${p.passIndex} of ${p.passCount} · ${Bytes.human(p.bytesDone)} of ${Bytes.human(p.bytesTotal)}"
                     ShredPhase.VERIFYING -> "Verifying the final pass"
-                    ShredPhase.SCRUBBING -> "Emptying and renaming"
+                    ShredPhase.SCRUBBING -> "Emptying"
                     ShredPhase.DELETING -> "Deleting"
                     ShredPhase.DONE -> "Done"
                 },

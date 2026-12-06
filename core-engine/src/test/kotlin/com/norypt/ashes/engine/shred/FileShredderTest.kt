@@ -153,6 +153,70 @@ class FileShredderTest {
     }
 
     @Test
+    fun aTargetThatWouldLoseAccessIsNeverRenamedButIsDeleted() {
+        // Android 17's document providers withdraw access to a renamed document. The shredder
+        // must go straight from the overwrite to the delete, and call that a clean shred.
+        val fs = EngineFixtures.fs()
+        val notes = EngineFixtures.userDir.resolve("notes.txt")
+        var renameCalls = 0
+        val inner = MemTarget(fs, notes)
+        val target = object : ShredTarget by inner {
+            override val renameKeepsAccess: Boolean = false
+            override fun rename(newName: String): Boolean {
+                renameCalls++
+                return inner.rename(newName)
+            }
+        }
+        val r = shredder().shred(target, 0, 1)
+        assertEquals(ShredStatus.SHREDDED, r.status, r.toString())
+        assertEquals(0, renameCalls)
+        assertFalse(r.renamed)
+        assertTrue(r.deleted)
+        assertTrue(r.notes.isEmpty(), r.notes.toString())
+        assertFalse(fs.exists(notes))
+    }
+
+    /** A medium whose next [badReads] reads come back with one flipped byte. */
+    private class FlakyReads(private val inner: BlockFile, var badReads: Int) : BlockFile by inner {
+        override fun pread(offset: Long, buf: java.nio.ByteBuffer): Int {
+            val start = buf.position()
+            val n = inner.pread(offset, buf)
+            if (n > 0 && badReads > 0) {
+                badReads--
+                buf.put(start, (buf.get(start).toInt() xor 0x5A).toByte())
+            }
+            return n
+        }
+    }
+
+    @Test
+    fun aVerifyMismatchRewritesTheFinalPassOnceAndVerifiesAgain() {
+        val fs = EngineFixtures.fs()
+        val notes = EngineFixtures.userDir.resolve("notes.txt")
+        val target = object : ShredTarget by MemTarget(fs, notes) {
+            override fun openReadWrite(): BlockFile = FlakyReads(fs.open(notes), badReads = 1)
+        }
+        val r = shredder().shred(target, 0, 1)
+        assertEquals(ShredStatus.SHREDDED_WITH_NOTES, r.status, r.toString())
+        assertTrue(r.verify!!.passed, "the second read-back passed")
+        assertTrue(r.notes.any { it.contains("rewritten and then verified") }, r.notes.toString())
+        assertTrue(r.deleted)
+    }
+
+    @Test
+    fun aPersistentMismatchIsReportedAfterTheRetry() {
+        val fs = EngineFixtures.fs()
+        val notes = EngineFixtures.userDir.resolve("notes.txt")
+        val target = object : ShredTarget by MemTarget(fs, notes) {
+            override fun openReadWrite(): BlockFile = FlakyReads(fs.open(notes), badReads = Int.MAX_VALUE)
+        }
+        val r = shredder().shred(target, 0, 1)
+        assertEquals(ShredStatus.SHREDDED_WITH_NOTES, r.status, r.toString())
+        assertFalse(r.verify!!.passed)
+        assertTrue(r.notes.any { it.contains("also after rewriting") }, r.notes.toString())
+    }
+
+    @Test
     fun unopenableTargetFailsCleanly() {
         val fs = EngineFixtures.fs()
         val missing = MemTarget(fs, EngineFixtures.userDir.resolve("nope.txt"))

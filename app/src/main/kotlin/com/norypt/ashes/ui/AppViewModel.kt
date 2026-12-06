@@ -17,6 +17,7 @@ import com.norypt.ashes.platform.storage.StorageTarget
 import com.norypt.ashes.platform.storage.Volumes
 import com.norypt.ashes.service.JobSpec
 import com.norypt.ashes.service.ShredSpec
+import com.norypt.ashes.service.WipeController
 import com.norypt.ashes.service.WipeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -153,11 +154,26 @@ class AppViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun removeShredFile(uri: Uri) {
         _shredFiles.value = _shredFiles.value.filterNot { it.uri == uri }
+        releaseGrants(listOf(uri))
         if (_shredFiles.value.isEmpty()) _screen.value = Screen.Home
     }
 
+    /** Forgets the selection and gives back its grants, so no trail of picked files remains. */
     fun clearShredFiles() {
+        val uris = _shredFiles.value.map { it.uri }
         _shredFiles.value = emptyList()
+        releaseGrants(uris)
+    }
+
+    private fun releaseGrants(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) { WipeController.releaseGrants(graph.app, uris) }
+    }
+
+    override fun onCleared() {
+        // The activity is going away for good with files still picked: release their grants.
+        if (!graph.controller.isRunning) WipeController.releaseGrants(graph.app, _shredFiles.value.map { it.uri })
+        super.onCleared()
     }
 
     fun continueToShredMethod() {
@@ -174,6 +190,7 @@ class AppViewModel(private val graph: AppGraph) : ViewModel() {
     fun startShred(screen: Screen.ShredConfirm) {
         val files = _shredFiles.value.filter { it.shreddable }
         if (files.isEmpty()) return
+        val unusable = _shredFiles.value.filterNot { it.shreddable }.map { it.uri }
         val spec = ShredSpec(
             jobId = UUID.randomUUID(),
             uris = files.map { it.uri },
@@ -184,7 +201,9 @@ class AppViewModel(private val graph: AppGraph) : ViewModel() {
             recommendFreeSpacePass = recommendFreeSpacePassAfterShred(),
         )
         if (graph.controller.startShred(spec)) {
+            // The service now owns the grants of the files it shreds and releases them at the end.
             _shredFiles.value = emptyList()
+            releaseGrants(unusable)
             _screen.value = Screen.Home
         }
     }
@@ -196,7 +215,10 @@ class AppViewModel(private val graph: AppGraph) : ViewModel() {
             is Screen.Home -> Screen.Home
             is Screen.Method -> Screen.Home
             is Screen.Preflight -> Screen.Method(s.targetId)
-            is Screen.ShredFiles -> Screen.Home
+            is Screen.ShredFiles -> {
+                clearShredFiles()
+                Screen.Home
+            }
             is Screen.ShredMethod -> Screen.ShredFiles
             is Screen.ShredConfirm -> Screen.ShredMethod
         }

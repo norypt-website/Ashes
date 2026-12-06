@@ -10,7 +10,7 @@ A free-space shredder and file shredder for Android, built so that it *cannot* t
 
 [![CI](https://github.com/norypt-website/Ashes/actions/workflows/ci.yml/badge.svg)](https://github.com/norypt-website/Ashes/actions/workflows/ci.yml)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.5-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4)
 ![Network permission: none](https://img.shields.io/badge/network%20permission-none-2D9E5F)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-0B132B)](LICENSE)
@@ -25,13 +25,14 @@ Made by [Norypt](https://norypt.com) · privacy phones, encrypted laptops and se
 
 When you delete a photo, a document or a message attachment, Android only forgets where it was. The bytes stay on the flash until something else happens to land on top of them, and recovery tools know exactly where to look. Ashes lands on top of them, on purpose.
 
-- 🧹 **Wipe free space.** Ashes fills the free space of a volume with pattern files until the device reports it is full, rewrites those files in place for every further pass, verifies the last pass by reading it back, and deletes them. Every block that used to hold deleted data now holds the pattern.
-- 📄 **Shred specific files.** Pick files in the system file picker. Each one is overwritten in place for every pass, verified, emptied, renamed twice so the original name leaves the directory, and deleted.
+- 🧹 **Wipe free space.** Ashes fills the free space of a volume with pattern files until the device reports it is full, claims whatever Android frees while the device sits full (it trims other apps' caches under storage pressure), rewrites those files in place for every further pass, verifies the last pass by reading it back, and deletes them. Every block an app can reach that used to hold deleted data now holds the pattern.
+- 📄 **Shred specific files.** Pick files in the system file picker. Each one is overwritten in place for every pass, verified, emptied and deleted. (It is not renamed first: Android withdraws an app's access to a document the moment it is renamed, so a renamed file could no longer be deleted.)
 - 🧪 **Twelve sanitisation standards, as data.** NIST SP 800-88 Clear, HMG Infosec Standard 5, DoD 5220.22-M, Bruce Schneier's 7-pass, BSI VSITR, RCMP TSSIT OPS-II, AFSSI-5020, GOST R 50739-95 and Peter Gutmann's 35-pass, with four quick picks: 1, 3, 7 and 35 passes.
-- ✅ **Verified overwrites.** Random passes come from a keyed AES-CTR stream with a key per pass and a nonce per file, so the final pass is regenerated and compared byte for byte without storing a single byte of it.
+- ✅ **Verified overwrites.** Random passes come from a keyed AES-CTR stream with a key per pass and a nonce per file, so the final pass is regenerated and compared byte for byte without storing a single byte of it. The page cache is dropped first, so the read-back comes from the flash, not from RAM; a shredded file that fails verification gets its final pass rewritten and checked again before anything is reported.
 - 🛡️ **Structurally unable to delete your files.** One deletion path in the whole engine, guarded three ways. Details below.
 - 🌡️ **Knows the phone.** Battery and temperature checks before it starts, pauses on severe thermal throttling, keeps the CPU awake through a foreground service, and gives the space back on cancel, crash, reboot or update.
-- 🔌 **No network permission.** The manifest declares none, so the operating system itself guarantees that nothing leaves the device.
+- 🔌 **No network permission.** The manifest declares none and explicitly strips any a library might add, and CI fails if one appears, so the operating system itself guarantees that nothing leaves the device.
+- 🕶️ **Leaves no trail of what you shredded.** No file names in notifications or logs, no Recents snapshot of the app's screens, no lingering document grants (the system records those with the file's path), no backups.
 - 🌗 **Norypt design, light and dark.** The norypt.com palette by day, the Norypt app palette by night.
 
 ## 🖼️ Screens
@@ -101,7 +102,7 @@ Before you commit, the app shows the estimated time and the share of rated flash
 Phones use flash memory behind a controller that remaps blocks for wear levelling. Overwriting a logical block does not guarantee the old physical cells were rewritten; that happens when Android issues TRIM during idle maintenance and the controller garbage-collects. So:
 
 - Multi-pass schemes designed for magnetic disks add wear and time on flash, not security. They are offered because standards and customers ask for them by name, and the app says so next to each one. The recommended method is one verified random pass.
-- Cells the controller has retired, other apps' private caches and cloud copies are outside what any app can reach. For a phone you are giving away, use a factory reset, which destroys the encryption keys.
+- Cells the controller has retired, other apps' private caches and cloud copies are outside what any app can reach. So is the slice of free space Android reserves for system processes (typically around 128 MB on `/data`); the result screen tells you how large it was. For a phone you are giving away, use a factory reset, which destroys the encryption keys.
 - On copy-on-write filesystems (F2FS on most modern phones) an in-place rewrite of a single file may land in new blocks. Ashes tells you when that applies and offers a free-space pass right after a shred.
 
 ## 🚀 Get started
@@ -111,7 +112,7 @@ Phones use flash memory behind a controller that remaps blocks for wear levellin
 Signed release builds are published on the [Releases](https://github.com/norypt-website/Ashes/releases) page. Every APK there is signed with the Ashes release key; verify it before installing:
 
 ```bash
-apksigner verify --print-certs Ashes-1.0.0.apk
+apksigner verify --print-certs Ashes-1.1.0.apk
 ```
 
 The signer certificate SHA-256 must be `3e14eef38743db8fcaf09d4e2644e6e0394c8dd230c2ee92f529874fbd897f92`.
@@ -124,7 +125,7 @@ cd Ashes
 ./gradlew :app:assembleDebug
 ```
 
-You need a JDK 17 or newer and an Android SDK with platform 36. For a signed release build, copy `keystore.properties.example` to `keystore.properties`, fill it in, and run `./gradlew :app:assembleRelease`.
+You need a JDK 17 or newer and an Android SDK with platform 37.1 (Android 17 QPR1), build tools 37.0.0, NDK 27.3.13750724 and CMake 3.22.1; with the SDK licences accepted, the build installs any of them that are missing. For a signed release build, copy `keystore.properties.example` to `keystore.properties`, fill it in, and run `./gradlew :app:assembleRelease`.
 
 ## 🧰 For developers
 
@@ -132,7 +133,7 @@ You need a JDK 17 or newer and an Android SDK with platform 36. For a signed rel
 |---|---|
 | `algorithms` | The standards as data: pass tables, verification policy, honest flash notes. Pure Kotlin. |
 | `core-engine` | Fill, crumbs, name scrub, in-place passes, verification, release, recovery, the ownership guard, the crash-safe journal, the file shredder. Pure Kotlin, tested on an in-memory block filesystem. |
-| `platform-android` | The engine's storage port over `android.system.Os`, document access for the shredder, volume discovery, battery and thermal readings, pre-flight checks. |
+| `platform-android` | The engine's storage port over `android.system.Os`, a one-function native helper (`posix_fadvise`), document access for the shredder, volume discovery, battery and thermal readings, pre-flight checks. |
 | `app` | Compose UI, the foreground job service, notifications, boot-time recovery. |
 
 ```bash
@@ -154,7 +155,6 @@ If Google's Maven repository is unreachable from your network, `ASHES_GOOGLE_MIR
 - Resumable jobs, so Android 15's foreground-service time budget can never interrupt a long multi-pass run.
 - Signed, exportable job certificates.
 - Share-sheet entry for the shredder.
-- A small native helper to drop the page cache before verification reads.
 - Shared-pool detection for exotic volume layouts.
 
 ## 🤝 Contributing
