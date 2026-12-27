@@ -148,8 +148,6 @@ Debug builds add a developer cap on the pre-flight screen (limit the fill to N G
 adb shell am start-foreground-service -n com.norypt.ashes/.service.WipeService --es algorithm nist-clear --es target internal --es verify FULL --el maxFill 2147483648
 ```
 
-If Google's Maven repository is unreachable from your network, `ASHES_GOOGLE_MIRROR=<mirror url>` points the build at a mirror for the Google artifact groups only. Release builds use the canonical repository.
-
 ## 🗺️ Roadmap
 
 - Resumable jobs, so Android 15's foreground-service time budget can never interrupt a long multi-pass run.

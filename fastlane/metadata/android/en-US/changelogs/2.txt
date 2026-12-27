@@ -1,0 +1,7 @@
+1.1.0
+• Verification now reads from the storage, not from memory.
+• Space that Android frees while the phone is full is overwritten too.
+• Fixed: shredding a file from the system picker failed on Android 17.
+• Fixed: a job paused by heat did not resume on its own.
+• File names no longer appear in notifications or logs.
+• The app is hidden from recent-apps previews, and release builds refuse screenshots.
