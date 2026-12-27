@@ -1,0 +1,26 @@
+When you delete a file, Android only forgets where it was. The data can stay on the storage until something else overwrites it. Ashes overwrites it on purpose.
+
+<b>What it does</b>
+<ul>
+<li><b>Wipes free space:</b> fills the free space with pattern files, checks them by reading them back, then deletes them. The files you still have are not touched.</li>
+<li><b>Shreds files you choose:</b> overwrites, checks and deletes the files you pick in the system file picker.</li>
+<li><b>Twelve standards:</b> including NIST SP 800-88 Clear (recommended), HMG Infosec Standard 5, DoD 5220.22-M, BSI VSITR and Gutmann.</li>
+<li><b>Shows the cost first:</b> estimated time and flash wear for each method.</li>
+<li><b>Looks after the phone:</b> checks battery and temperature, pauses when the phone gets too hot, and gives the space back if a job is cancelled or the phone restarts.</li>
+</ul>
+
+<b>Why it cannot delete the wrong thing</b>
+The free-space wipe works only inside one folder that it creates itself, and checks three separate marks of ownership before every deletion. The shredder acts only on documents you picked. It cannot browse your storage.
+
+<b>Privacy</b>
+No internet permission, no account and no root. File names never appear in notifications or logs.
+
+<b>What it cannot do</b>
+<ul>
+<li>Phone storage remaps blocks internally, so no app can guarantee that every old physical cell was overwritten.</li>
+<li>Extra passes add wear and time on flash storage, not security. One verified pass is the recommended method.</li>
+<li>It cannot reach cloud copies, other apps' private data or space that Android reserves for itself.</li>
+<li>If you are giving the phone away, use a factory reset. That destroys the encryption keys.</li>
+</ul>
+
+Requires Android 8.0 or newer.
